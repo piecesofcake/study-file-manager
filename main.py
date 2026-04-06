@@ -13,6 +13,7 @@ from scanner import scan_directory, get_latest_file
 from index_manager import IndexManager
 
 
+
 def get_app_directory() -> Path:
     """
     获取应用所在目录

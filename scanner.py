@@ -11,7 +11,6 @@ DOCUMENT_EXTENSIONS = {'.pdf', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt'
 VIDEO_EXTENSIONS = {'.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm'}
 SUPPORTED_EXTENSIONS = DOCUMENT_EXTENSIONS | VIDEO_EXTENSIONS
 
-
 def scan_directory(base_path: str) -> list[dict]:
     """
     递归扫描目录，获取所有支持文件的最后访问时间
