@@ -99,6 +99,14 @@ class StudyFileManagerApp:
         )
         self.open_file_btn.pack(pady=5)
         
+        # 刷新按钮（放在主按钮下方，更醒目）
+        refresh_btn = ttk.Button(
+            main_frame,
+            text="🔄 立即刷新文件索引",
+            command=self._scan_and_update
+        )
+        refresh_btn.pack(pady=10)
+        
         # 最近文件列表框架
         recent_frame = ttk.LabelFrame(main_frame, text="最近打开的文件", padding="10")
         recent_frame.pack(fill=tk.BOTH, expand=True)
@@ -111,14 +119,6 @@ class StudyFileManagerApp:
             font=("Microsoft YaHei UI", 9)
         )
         self.recent_text.pack(fill=tk.BOTH, expand=True)
-        
-        # 刷新按钮
-        refresh_btn = ttk.Button(
-            main_frame,
-            text="🔄 重新扫描",
-            command=self._scan_and_update
-        )
-        refresh_btn.pack(pady=10)
         
         # 进度条（扫描时使用）
         self.progress = ttk.Progressbar(main_frame, mode='indeterminate')
@@ -189,6 +189,9 @@ class StudyFileManagerApp:
         
         # 使用资源管理器打开文件夹并选中文件
         subprocess.run(['explorer', '/select,', str(file_path)])
+        
+        # 延迟刷新索引（等待系统更新文件访问时间）
+        self.root.after(1000, self._scan_and_update)
     
     def _open_last_file(self):
         """打开最后访问的文件"""
@@ -206,6 +209,9 @@ class StudyFileManagerApp:
         
         # 使用默认应用打开文件
         os.startfile(str(file_path))
+        
+        # 延迟刷新索引（等待系统更新文件访问时间）
+        self.root.after(1000, self._scan_and_update)
 
 
 def main():
