@@ -1,0 +1,4 @@
+# 学习文件管理器依赖
+# Tkinter 是 Python 标准库，无需额外安装
+# PyInstaller 用于打包成可执行文件
+pyinstaller>=6.0.0
