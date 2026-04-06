@@ -74,8 +74,20 @@ class StudyFileManagerApp:
         self.file_count_label = ttk.Label(status_frame, text="已索引文件：0 个")
         self.file_count_label.pack(anchor=tk.W, pady=2)
         
-        self.last_update_label = ttk.Label(status_frame, text="最后更新：-")
-        self.last_update_label.pack(anchor=tk.W, pady=2)
+        # 最后更新时间和刷新按钮在同一行
+        update_frame = ttk.Frame(status_frame)
+        update_frame.pack(anchor=tk.W, pady=2)
+        
+        self.last_update_label = ttk.Label(update_frame, text="最后更新：-")
+        self.last_update_label.pack(side=tk.LEFT)
+        
+        refresh_btn = ttk.Button(
+            update_frame,
+            text="刷新",
+            command=self._scan_and_update,
+            width=6
+        )
+        refresh_btn.pack(side=tk.LEFT, padx=(10, 0))
         
         # 功能按钮框架
         button_frame = ttk.Frame(main_frame)
@@ -98,14 +110,6 @@ class StudyFileManagerApp:
             width=25
         )
         self.open_file_btn.pack(pady=5)
-        
-        # 刷新按钮（放在主按钮下方，更醒目）
-        refresh_btn = ttk.Button(
-            main_frame,
-            text="🔄 立即刷新文件索引",
-            command=self._scan_and_update
-        )
-        refresh_btn.pack(pady=10)
         
         # 最近文件列表框架
         recent_frame = ttk.LabelFrame(main_frame, text="最近打开的文件", padding="10")
