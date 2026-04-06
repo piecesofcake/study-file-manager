@@ -8,7 +8,6 @@ import subprocess
 import sys
 import os
 from pathlib import Path
-
 from scanner import scan_directory, get_latest_file
 from index_manager import IndexManager
 
