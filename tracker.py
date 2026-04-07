@@ -1,6 +1,5 @@
 """
-阅读追踪模块 - 追踪每日阅读进度和目标
-基于快照对比：记录文件访问时间，统计比上次更新的文件
+阅读追踪模块 - 基于文件访问时间统计
 """
 import json
 from pathlib import Path
@@ -22,36 +21,34 @@ class ReadingTracker:
         self.data = self._load_data()
     
     def _load_data(self) -> dict:
-        """加载追踪数据"""
         if self.tracker_file.exists():
             with open(self.tracker_file, 'r', encoding='utf-8') as f:
                 return json.load(f)
         
         return {
             'dailyGoal': None,
-            'pendingGoal': 0,  # 结转的待完成目标
+            'pendingGoal': 0,
             'state': {
                 'date': datetime.now().strftime('%Y-%m-%d'),
                 'completedGoals': 0,
                 'totalDays': 0,
-                'fileSnapshot': {}  # {path: last_access_time}
+                'fileSnapshot': {},  # 重置时记录的基准快照
+                'resetTime': None  # 重置记录的时间（ISO 格式）
             },
             'history': []
         }
     
     def _save_data(self) -> None:
-        """保存追踪数据"""
         with open(self.tracker_file, 'w', encoding='utf-8') as f:
             json.dump(self.data, f, ensure_ascii=False, indent=2)
     
     def _check_new_day(self) -> None:
-        """检查是否是新的一天，处理结转"""
         today = datetime.now().strftime('%Y-%m-%d')
         
         if self.data['state']['date'] != today:
-            # 记录历史
-            snapshot = self.data['state'].get('fileSnapshot', {})
-            read_count = len(snapshot)
+            # 清空快照，新的一天重新开始
+            old_snapshot = self.data['state'].get('fileSnapshot', {})
+            read_count = len(old_snapshot)
             
             yesterday_state = {
                 'date': self.data['state']['date'],
@@ -64,30 +61,24 @@ class ReadingTracker:
             if len(self.data['history']) > 30:
                 self.data['history'] = self.data['history'][-30:]
             
-            # 计算未完成的目标，流转到第二天
             goal = self.data['dailyGoal']
             if goal is not None:
                 total_goal = goal + self.data['pendingGoal']
                 if read_count < total_goal:
-                    # 未完成，结转剩余
                     self.data['pendingGoal'] = total_goal - read_count
                 else:
-                    # 完成了
                     self.data['pendingGoal'] = 0
                     self.data['state']['completedGoals'] += 1
             
-            # 重置今日状态，保留快照
-            old_snapshot = self.data['state'].get('fileSnapshot', {})
             self.data['state'] = {
                 'date': today,
                 'completedGoals': self.data['state']['completedGoals'],
                 'totalDays': self.data['state']['totalDays'] + 1,
-                'fileSnapshot': old_snapshot
+                'fileSnapshot': {}  # 新的一天清空快照
             }
             self._save_data()
     
     def set_daily_goal(self, goal: int) -> bool:
-        """设置每日阅读目标"""
         if goal <= 0:
             return False
         self.data['dailyGoal'] = goal
@@ -95,44 +86,85 @@ class ReadingTracker:
         return True
     
     def get_daily_goal(self) -> int:
-        """获取今日目标（包括结转的）"""
         self._check_new_day()
         base_goal = self.data['dailyGoal'] or 0
         pending = self.data['pendingGoal'] or 0
         return base_goal + pending
     
-    def calculate_today_read(self, all_files: list[dict]) -> list[dict]:
+    def reset_snapshot(self, all_files: list[dict]) -> None:
         """
-        计算今日已读文件（对比快照，统计访问时间更新的文件）
+        重置快照（记录当前所有文件状态作为基准）
+        """
+        self._check_new_day()
+        snapshot = {}
+        for file_info in all_files:
+            snapshot[file_info['path']] = file_info.get('last_access_time', '')
+        self.data['state']['fileSnapshot'] = snapshot
+        self.data['state']['resetTime'] = datetime.now().isoformat()  # 记录重置时间
+        self._save_data()
+    
+    def update_snapshot(self, all_files: list[dict]) -> None:
+        """
+        更新快照（记录最近访问的 10 个文件）
         """
         self._check_new_day()
         
-        snapshot = self.data['state'].get('fileSnapshot', {})
-        today_files = []
-        new_snapshot = {}
+        # 按访问时间排序，取最近 10 个
+        sorted_files = sorted(all_files, key=lambda f: f['last_access_time'], reverse=True)[:10]
         
-        for file_info in all_files:
+        snapshot = {}
+        for file_info in sorted_files:
+            snapshot[file_info['path']] = file_info.get('last_access_time', '')
+        
+        self.data['state']['fileSnapshot'] = snapshot
+        self._save_data()
+    
+    def calculate_from_recent(self, all_files: list[dict], limit: int = 10) -> list[dict]:
+        """
+        从最近访问的文件中计算今日已读
+        
+        Args:
+            all_files: 所有文件信息
+            limit: 取最近访问的文件数量（默认 10）
+        
+        Returns:
+            今日已读文件列表
+        """
+        self._check_new_day()
+        
+        # 按访问时间排序，取最近 limit 个
+        sorted_files = sorted(all_files, key=lambda f: f['last_access_time'], reverse=True)[:limit]
+        
+        snapshot = self.data['state'].get('fileSnapshot', {})
+        reset_time_str = self.data['state'].get('resetTime', '')
+        today_files = []
+        now = datetime.now()
+        
+        for file_info in sorted_files:
             file_path = file_info['path']
             current_access = file_info.get('last_access_time', '')
             previous_access = snapshot.get(file_path, '')
             
-            # 访问时间比上次记录更新，说明是新打开的
+            # 必须同时满足：
+            # 1. 访问时间比快照中的记录新
+            # 2. 访问时间在重置记录之后（如果有重置时间）
             if current_access > previous_access:
-                today_files.append(file_info)
-            
-            new_snapshot[file_path] = current_access
+                # 如果有重置时间，还需要在重置之后
+                if reset_time_str and current_access <= reset_time_str:
+                    continue
+                try:
+                    current_time = datetime.fromisoformat(current_access)
+                    time_diff = (now - current_time).total_seconds()
+                    # 过滤 5 秒内的系统访问
+                    if time_diff > 5:
+                        today_files.append(file_info)
+                except:
+                    today_files.append(file_info)
         
-        # 按访问时间排序
         today_files.sort(key=lambda f: f['last_access_time'], reverse=True)
-        
-        # 更新快照
-        self.data['state']['fileSnapshot'] = new_snapshot
-        self._save_data()
-        
         return today_files
     
     def get_progress(self, today_files: list[dict]) -> dict:
-        """获取当前阅读进度"""
         self._check_new_day()
         
         goal = self.get_daily_goal()
@@ -158,15 +190,11 @@ class ReadingTracker:
             'completed_today': completed_today
         }
     
-    def reset_today(self) -> None:
-        """重置今日记录（清空快照，但不重置目标）"""
-        self._check_new_day()
-        # 只清空快照，目标和结转保留
-        self.data['state']['fileSnapshot'] = {}
-        self._save_data()
+    def reset_today(self, all_files: list[dict]) -> None:
+        """重置今日记录（更新快照为当前状态）"""
+        self.reset_snapshot(all_files)
     
     def get_statistics(self) -> dict:
-        """获取统计数据"""
         self._check_new_day()
         
         goal = self.data['dailyGoal']

@@ -112,7 +112,7 @@ class StudyFileManagerApp:
         refresh_btn = ttk.Button(
             update_frame,
             text="刷新",
-            command=lambda: self._scan_and_update(refresh_only=True),
+            command=self._refresh_status,
             width=6
         )
         refresh_btn.pack(side=tk.LEFT, padx=(10, 0))
@@ -223,12 +223,13 @@ class StudyFileManagerApp:
             width=12
         ).pack(side=tk.LEFT, padx=(5, 0))
     
-    def _scan_and_update(self, refresh_only: bool = False):
+    def _scan_and_update(self, refresh_only: bool = False, update_reading: bool = False):
         """
         扫描目录并更新索引
         
         Args:
-            refresh_only: 是否仅刷新（不重新计算阅读追踪，避免刷新按钮重置已读数据）
+            refresh_only: 是否仅刷新文件列表
+            update_reading: 是否更新已读记录（打开文件后）
         """
         self.progress.start(10)
         self.root.update()
@@ -240,13 +241,19 @@ class StudyFileManagerApp:
             # 保存索引
             self.index_manager.save_index(self.files, str(self.app_dir))
             
-            # 只有不是仅刷新时才重新计算阅读追踪
-            if not refresh_only:
-                self.today_files = self.tracker.calculate_today_read(self.files)
-            
-            # 更新界面
+            # 更新状态信息（总是更新）
             self._update_status()
             self._update_recent_files()
+            
+            # 更新阅读追踪
+            if update_reading:
+                # 打开文件后：更新快照并计算已读
+                self.tracker.update_snapshot(self.files)
+                self.today_files = self.tracker.calculate_from_recent(self.files, limit=10)
+            elif not refresh_only:
+                # 启动时：计算已读但不更新快照
+                self.today_files = self.tracker.calculate_from_recent(self.files, limit=10)
+            # refresh_only=True 时不更新 today_files
             
             # 更新阅读追踪显示
             self._update_tracker_display()
@@ -343,6 +350,18 @@ class StudyFileManagerApp:
                 messagebox.showwarning("警告", "目标必须大于 0")
                 return
             
+            # 检查当前文件数量是否足够
+            if not self.files:
+                self.files = scan_directory(str(self.app_dir))
+            
+            if len(self.files) < goal:
+                messagebox.showwarning("警告", 
+                    f"⚠️ 文件数量不足！\n\n"
+                    f"设置目标：{goal} 个文件\n"
+                    f"可用文件：{len(self.files)} 个\n\n"
+                    f"请降低目标或添加更多文件。")
+                return
+            
             if self.tracker.set_daily_goal(goal):
                 messagebox.showinfo("成功", f"✅ 每日目标已设置为 {goal} 个文件")
                 self._update_tracker_display()
@@ -351,17 +370,61 @@ class StudyFileManagerApp:
         except ValueError:
             messagebox.showwarning("警告", "请输入有效的数字")
     
+    def _refresh_status(self):
+        """刷新状态信息（只更新显示，不更新快照）"""
+        try:
+            self.files = scan_directory(str(self.app_dir))
+            self.index_manager.save_index(self.files, str(self.app_dir))
+            
+            # 检查文件数量是否足够
+            goal = self.tracker.get_daily_goal()
+            if goal > 0 and len(self.files) < goal:
+                messagebox.showwarning("警告", 
+                    f"⚠️ 扫描到的文件数量不足！\n\n"
+                    f"当前目标：{goal} 个文件\n"
+                    f"可用文件：{len(self.files)} 个\n\n"
+                    f"请降低每日目标或添加更多文件。")
+            
+            self._update_status()
+            self._update_recent_files()
+            
+            # 重新计算已读（对比现有快照）
+            self.today_files = self.tracker.calculate_from_recent(self.files, limit=10)
+            self._update_tracker_display()
+            
+        except Exception as e:
+            messagebox.showerror("错误", f"刷新失败：{str(e)}")
+    
     def _refresh_reading_progress(self):
-        """刷新阅读进度（重新扫描并计算今日已读）"""
-        self._scan_and_update(refresh_only=False)
+        """刷新阅读进度（取最近 10 个文件与快照对比）"""
+        try:
+            self.files = scan_directory(str(self.app_dir))
+            # 从最近 10 个文件计算已读
+            self.today_files = self.tracker.calculate_from_recent(self.files, limit=10)
+            self._update_tracker_display()
+        except Exception as e:
+            messagebox.showerror("错误", f"刷新失败：{str(e)}")
     
     def _reset_tracker(self):
         """重置追踪记录"""
-        if messagebox.askyesno("确认", "确定要清空今日阅读记录吗？\n\n点击【是】将清空已读文件记录，下次打开文件时会重新统计。"):
-            self.tracker.reset_today()
+        if messagebox.askyesno("确认", "确定要清空今日阅读记录吗？\n\n点击【是】将记录当前文件状态，之后打开的文件才会被计入已读。"):
+            # 先扫描当前文件状态
+            current_files = scan_directory(str(self.app_dir))
+            
+            # 检查文件数量是否足够
+            goal = self.tracker.get_daily_goal()
+            if goal > 0 and len(current_files) < goal:
+                messagebox.showwarning("警告", 
+                    f"⚠️ 文件数量不足！\n\n"
+                    f"当前目标：{goal} 个文件\n"
+                    f"可用文件：{len(current_files)} 个\n\n"
+                    f"无法重置，请降低目标或添加更多文件。")
+                return
+            
+            self.tracker.reset_today(current_files)
             self.today_files = []
             self._update_tracker_display()
-            messagebox.showinfo("已重置", "记录已清空，打开文件后会重新统计。")
+            messagebox.showinfo("已重置", "已记录当前文件状态，之后打开的文件会被统计为已读。")
     
     def _open_last_file_folder(self):
         """打开最后访问文件所在的文件夹"""
@@ -381,8 +444,8 @@ class StudyFileManagerApp:
         # 使用资源管理器打开文件夹并选中文件
         subprocess.run(['explorer', '/select,', str(file_path)])
         
-        # 延迟刷新索引（等待系统更新文件访问时间）
-        self.root.after(1000, self._scan_and_update)
+        # 延迟刷新索引并更新已读记录（等待系统更新文件访问时间）
+        self.root.after(1000, lambda: self._scan_and_update(update_reading=True))
     
     def _open_last_file(self):
         """打开最后访问的文件"""
@@ -401,8 +464,8 @@ class StudyFileManagerApp:
         # 使用默认应用打开文件
         os.startfile(str(file_path))
         
-        # 延迟刷新索引（等待系统更新文件访问时间）
-        self.root.after(1000, self._scan_and_update)
+        # 延迟刷新索引并更新已读记录（等待系统更新文件访问时间）
+        self.root.after(1000, lambda: self._scan_and_update(update_reading=True))
     
     def _on_mousewheel(self, event):
         """处理鼠标滚轮事件"""
