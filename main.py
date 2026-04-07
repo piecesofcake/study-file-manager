@@ -219,7 +219,7 @@ class StudyFileManagerApp:
         ttk.Button(
             button_frame,
             text="🔄 刷新进度",
-            command=self._update_tracker_display,
+            command=self._refresh_reading_progress,
             width=12
         ).pack(side=tk.LEFT, padx=(5, 0))
         
@@ -371,6 +371,10 @@ class StudyFileManagerApp:
 完成率：{stats['completion_rate']}%
 """
         messagebox.showinfo("📊 阅读统计", stat_text)
+    
+    def _refresh_reading_progress(self):
+        """刷新阅读进度（重新扫描并计算今日已读）"""
+        self._scan_and_update(refresh_only=False)
     
     def _reset_tracker(self):
         """重置追踪记录"""
