@@ -142,6 +142,7 @@ class ReadingTracker:
         """
         self._check_new_day()
         
+        today = datetime.now().strftime('%Y-%m-%d')
         goal = self.data['dailyGoal']
         read_count = len(today_files)
         
