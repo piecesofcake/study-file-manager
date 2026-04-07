@@ -318,7 +318,7 @@ class StudyFileManagerApp:
                 return
             
             if self.tracker.set_daily_goal(goal):
-                messagebox.showinfo("成功", f"✅ 每日目标已设置为 {goal} 个文件\n\n提示：扫描不会更新文件访问时间，请放心使用。")
+                messagebox.showinfo("成功", f"✅ 每日目标已设置为 {goal} 个文件")
                 self._update_tracker_display()
             else:
                 messagebox.showerror("错误", "设置失败")
@@ -345,11 +345,11 @@ class StudyFileManagerApp:
     
     def _reset_tracker(self):
         """重置追踪记录"""
-        if messagebox.askyesno("确认", "确定要清空今日阅读记录吗？\n\n这将重置上次检查时间，下次扫描时所有文件都会被计入。"):
+        if messagebox.askyesno("确认", "确定要清空今日阅读记录吗？"):
             self.tracker.reset_today()
             self.today_files = []
             self._update_tracker_display()
-            messagebox.showinfo("已重置", "今日记录已清空，重新开始统计。")
+            messagebox.showinfo("已重置", "今日记录已清空。")
     
     def _open_last_file_folder(self):
         """打开最后访问文件所在的文件夹"""

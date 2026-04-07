@@ -108,7 +108,7 @@ class ReadingTracker:
     
     def calculate_today_read(self, all_files: list[dict]) -> list[dict]:
         """
-        计算今日已读文件（基于上次检查时间之后的访问）
+        计算今日已读文件（基于文件访问时间的日期）
         
         Args:
             all_files: 所有文件信息列表（包含 last_access_time）
@@ -118,27 +118,19 @@ class ReadingTracker:
         """
         self._check_new_day()
         
-        last_check_time = self.data['state'].get('lastCheckTime')
-        today_read = []
+        today = datetime.now().strftime('%Y-%m-%d')
+        today_files = []
         
         for file_info in all_files:
             access_time = file_info.get('last_access_time', '')
-            
-            # 如果是上次检查之后访问的
-            if last_check_time is None or access_time > last_check_time:
-                today_read.append(file_info)
+            # 统计今天访问的文件
+            if access_time.startswith(today):
+                today_files.append(file_info)
         
         # 按访问时间排序
-        today_read.sort(key=lambda f: f['last_access_time'], reverse=True)
+        today_files.sort(key=lambda f: f['last_access_time'], reverse=True)
         
-        # 保存今日已读文件路径
-        self.data['state']['todayReadFiles'] = [f['path'] for f in today_read]
-        
-        # 更新上次检查时间为当前时间
-        self.data['state']['lastCheckTime'] = datetime.now().isoformat()
-        self._save_data()
-        
-        return today_read
+        return today_files
     
     def get_progress(self, today_files: list[dict]) -> dict:
         """
