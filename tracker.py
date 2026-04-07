@@ -96,6 +96,8 @@ class ReadingTracker:
         1. 如果在短时间内（如 1 分钟）有大量文件被访问
         2. 并且这些文件在同一个目录下
         则认为是系统扫描
+        
+        阈值：同一目录下 1 分钟内超过 10 个文件
         """
         try:
             target_time = datetime.fromisoformat(access_time_str)
@@ -116,18 +118,20 @@ class ReadingTracker:
         
         # 检查是否有任何目录在短时间内有大量文件被访问
         for dir_path, files in dir_files.items():
-            if len(files) > 5:
+            if len(files) > 10:  # 降低敏感度，10 个以上才算系统扫描
                 return True
         
         return False
     
     def calculate_today_read(self, all_files: list[dict]) -> list[dict]:
         """
-        计算今日已读文件（排除系统扫描导致的批量访问）
+        计算今日已读文件（快照对比 + 时间聚集性分析）
+        
+        1. 只统计比上次快照时间更新的文件
+        2. 排除系统扫描导致的批量访问
         """
         self._check_new_day()
         
-        today = datetime.now().strftime('%Y-%m-%d')
         snapshot = self.data['state'].get('fileSnapshot', {})
         today_files = []
         new_snapshot = {}
@@ -137,7 +141,7 @@ class ReadingTracker:
             current_access = file_info.get('last_access_time', '')
             previous_access = snapshot.get(file_path, '')
             
-            # 只统计访问时间更新的文件
+            # 只统计比上次记录时间更新的文件
             if current_access > previous_access:
                 # 判断是否是系统扫描导致的
                 if not self._is_system_scan(current_access, all_files):

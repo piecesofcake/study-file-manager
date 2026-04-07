@@ -34,7 +34,7 @@ class StudyFileManagerApp:
     def __init__(self, root):
         self.root = root
         self.root.title("📚 学习文件管理器")
-        self.root.geometry("500x680")
+        self.root.geometry("500x750")
         self.root.resizable(False, False)
         
         # 获取应用所在目录（exe 或脚本所在目录）
@@ -57,9 +57,26 @@ class StudyFileManagerApp:
     
     def _create_widgets(self):
         """创建界面组件"""
-        # 主框架
-        main_frame = ttk.Frame(self.root, padding="20")
-        main_frame.pack(fill=tk.BOTH, expand=True)
+        # 创建 Canvas 和滚动条
+        self.main_canvas = tk.Canvas(self.root, width=500, height=750)
+        scrollbar = ttk.Scrollbar(self.root, orient="vertical", command=self.main_canvas.yview)
+        
+        # 可滚动的主框架
+        main_frame = ttk.Frame(self.main_canvas, padding="20")
+        
+        main_frame.bind(
+            "<Configure>",
+            lambda e: self.main_canvas.configure(scrollregion=self.main_canvas.bbox("all"))
+        )
+        
+        self.main_canvas.create_window((0, 0), window=main_frame, anchor="nw")
+        self.main_canvas.configure(yscrollcommand=scrollbar.set)
+        
+        self.main_canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        # 绑定鼠标滚轮
+        self.main_canvas.bind_all("<MouseWheel>", self._on_mousewheel)
         
         # 标题
         title_label = ttk.Label(
@@ -391,6 +408,10 @@ class StudyFileManagerApp:
         
         # 延迟刷新索引（等待系统更新文件访问时间）
         self.root.after(1000, self._scan_and_update)
+    
+    def _on_mousewheel(self, event):
+        """处理鼠标滚轮事件"""
+        self.main_canvas.yview_scroll(int(-1*(event.delta/120)), "units")
 
 
 def main():
