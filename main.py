@@ -112,7 +112,7 @@ class StudyFileManagerApp:
         refresh_btn = ttk.Button(
             update_frame,
             text="刷新",
-            command=self._scan_and_update,
+            command=lambda: self._scan_and_update(refresh_only=True),
             width=6
         )
         refresh_btn.pack(side=tk.LEFT, padx=(10, 0))
@@ -230,8 +230,13 @@ class StudyFileManagerApp:
             width=12
         ).pack(side=tk.LEFT, padx=(5, 0))
     
-    def _scan_and_update(self):
-        """扫描目录并更新索引"""
+    def _scan_and_update(self, refresh_only: bool = False):
+        """
+        扫描目录并更新索引
+        
+        Args:
+            refresh_only: 是否仅刷新（不重新计算阅读追踪，避免刷新按钮重置已读数据）
+        """
         self.progress.start(10)
         self.root.update()
         
@@ -242,14 +247,15 @@ class StudyFileManagerApp:
             # 保存索引
             self.index_manager.save_index(self.files, str(self.app_dir))
             
-            # 计算今日新访问的文件（对比上次扫描）
-            self.today_files = self.tracker.calculate_today_read(self.files)
+            # 只有不是仅刷新时才重新计算阅读追踪
+            if not refresh_only:
+                self.today_files = self.tracker.calculate_today_read(self.files)
             
             # 更新界面
             self._update_status()
             self._update_recent_files()
             
-            # 更新阅读追踪显示（使用计算出的今日已读文件）
+            # 更新阅读追踪显示
             self._update_tracker_display()
             
         except Exception as e:
