@@ -1,6 +1,6 @@
 """
-阅读追踪模块 - 追踪每日阅读进度和目标（自动计算模式）
-根据文件的最后访问时间自动判断今日已读文件
+阅读追踪模块 - 追踪每日阅读进度和目标
+使用快照对比方式，避免浏览文件夹导致的访问时间更新
 """
 import json
 from pathlib import Path
@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 
 
 class ReadingTracker:
-    """每日阅读追踪器（自动计算模式）"""
+    """每日阅读追踪器（快照对比模式）"""
     
     def __init__(self, data_dir: str = None):
         """
@@ -42,10 +42,10 @@ class ReadingTracker:
             'dailyGoal': None,  # 每日目标数量
             'state': {
                 'date': datetime.now().strftime('%Y-%m-%d'),
-                'lastCheckTime': None,  # 上次检查时间（ISO 格式）
                 'completedGoals': 0,  # 完成目标的天数
                 'totalDays': 0,  # 总追踪天数
-                'todayReadFiles': []  # 今日已读文件列表（路径）
+                'todayReadFiles': [],  # 今日已读文件路径列表
+                'fileSnapshot': {}  # 文件访问时间快照 {path: last_access_time}
             },
             'history': []  # 历史记录
         }
@@ -61,39 +61,37 @@ class ReadingTracker:
         
         if self.data['state']['date'] != today:
             # 记录前一天的历史
-            yesterday_state = self.data['state'].copy()
-            yesterday_state['date'] = self.data['state']['date']
+            read_count = len(self.data['state'].get('todayReadFiles', []))
+            yesterday_state = {
+                'date': self.data['state']['date'],
+                'readCount': read_count,
+                'goal': self.data['dailyGoal']
+            }
             self.data['history'].append(yesterday_state)
             
             # 保持历史记录在最近 30 天
             if len(self.data['history']) > 30:
                 self.data['history'] = self.data['history'][-30:]
             
-            # 检查昨天是否完成目标（根据历史记录中的已读数量）
+            # 检查昨天是否完成目标
             goal = self.data['dailyGoal']
-            if goal is not None and yesterday_state.get('readCount', 0) >= goal:
+            if goal is not None and read_count >= goal:
                 self.data['state']['completedGoals'] += 1
             
-            # 重置今日状态
+            # 重置今日状态，保留快照
+            old_snapshot = self.data['state'].get('fileSnapshot', {})
             self.data['state'] = {
                 'date': today,
-                'lastCheckTime': None,
                 'completedGoals': self.data['state']['completedGoals'],
-                'totalDays': self.data['state']['totalDays'] + 1
+                'totalDays': self.data['state']['totalDays'] + 1,
+                'todayReadFiles': [],
+                'fileSnapshot': old_snapshot
             }
             
             self._save_data()
     
     def set_daily_goal(self, goal: int) -> bool:
-        """
-        设置每日阅读目标
-        
-        Args:
-            goal: 每日要阅读的文件数量
-            
-        Returns:
-            是否设置成功
-        """
+        """设置每日阅读目标"""
         if goal <= 0:
             return False
         
@@ -108,40 +106,45 @@ class ReadingTracker:
     
     def calculate_today_read(self, all_files: list[dict]) -> list[dict]:
         """
-        计算今日已读文件（基于文件访问时间的日期）
+        计算今日已读文件（对比上次快照，只统计访问时间更新的文件）
         
         Args:
             all_files: 所有文件信息列表（包含 last_access_time）
             
         Returns:
-            今日已读文件列表
+            今日新访问的文件列表
         """
         self._check_new_day()
         
-        today = datetime.now().strftime('%Y-%m-%d')
+        snapshot = self.data['state'].get('fileSnapshot', {})
         today_files = []
+        new_snapshot = {}
         
         for file_info in all_files:
-            access_time = file_info.get('last_access_time', '')
-            # 统计今天访问的文件
-            if access_time.startswith(today):
+            file_path = file_info['path']
+            current_access = file_info.get('last_access_time', '')
+            previous_access = snapshot.get(file_path, '')
+            
+            # 如果访问时间比上次记录更新，说明是今天新打开的
+            if current_access > previous_access:
                 today_files.append(file_info)
+            
+            # 更新快照
+            new_snapshot[file_path] = current_access
         
         # 按访问时间排序
         today_files.sort(key=lambda f: f['last_access_time'], reverse=True)
         
+        # 保存今日已读文件路径
+        self.data['state']['todayReadFiles'] = [f['path'] for f in today_files]
+        # 更新快照
+        self.data['state']['fileSnapshot'] = new_snapshot
+        self._save_data()
+        
         return today_files
     
     def get_progress(self, today_files: list[dict]) -> dict:
-        """
-        获取当前阅读进度
-        
-        Args:
-            today_files: 今日已读文件列表
-            
-        Returns:
-            进度信息字典
-        """
+        """获取当前阅读进度"""
         self._check_new_day()
         
         today = datetime.now().strftime('%Y-%m-%d')
@@ -160,9 +163,8 @@ class ReadingTracker:
         
         # 如果今天完成了目标且还未记录，更新完成计数
         if completed_today:
-            # 检查是否已经记录过今天
             already_recorded = any(h.get('date') == today for h in self.data['history'])
-            if not already_recorded and self.data['state'].get('lastCheckTime', '').startswith(today):
+            if not already_recorded:
                 self.data['state']['completedGoals'] += 1
                 self._save_data()
         
@@ -178,50 +180,35 @@ class ReadingTracker:
         }
     
     def get_read_files(self, today_files: list[dict]) -> list[dict]:
-        """
-        获取今日已读文件列表
-        
-        Args:
-            today_files: 今日已读文件列表
-            
-        Returns:
-            今日已读文件列表
-        """
+        """获取今日已读文件列表"""
         self._check_new_day()
         return today_files
     
     def reset_today(self) -> None:
         """重置今日数据（清空所有追踪记录）"""
-        # 清空历史和数据，完全重新开始
         self.data['state'] = {
             'date': datetime.now().strftime('%Y-%m-%d'),
-            'lastCheckTime': None,
             'completedGoals': 0,
             'totalDays': 0,
-            'todayReadFiles': []
+            'todayReadFiles': [],
+            'fileSnapshot': {}
         }
         self.data['history'] = []
         self._save_data()
     
     def get_statistics(self) -> dict:
-        """
-        获取统计数据
-        
-        Returns:
-            统计数据字典
-        """
+        """获取统计数据"""
         self._check_new_day()
         
         goal = self.data['dailyGoal']
         total_days = self.data['state']['totalDays']
         completed = self.data['state']['completedGoals']
         
-        # 计算历史平均
         history = self.data['history']
         if history and goal:
-            total_read = sum(len(h.get('readToday', [])) for h in history)
+            total_read = sum(h.get('readCount', 0) for h in history)
             avg_per_day = total_read / len(history) if history else 0
-            completion_rate = sum(1 for h in history if len(h.get('readToday', [])) >= goal) / len(history) * 100 if history else 0
+            completion_rate = sum(1 for h in history if h.get('readCount', 0) >= goal) / len(history) * 100 if history else 0
         else:
             avg_per_day = 0
             completion_rate = 0
