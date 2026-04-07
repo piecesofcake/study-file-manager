@@ -92,26 +92,34 @@ class ReadingTracker:
         """
         判断某个访问时间是否是系统扫描导致的
         
-        原理：如果在短时间内（如 1 分钟）有大量文件被访问，认为是系统扫描
+        原理：
+        1. 如果在短时间内（如 1 分钟）有大量文件被访问
+        2. 并且这些文件在同一个目录下
+        则认为是系统扫描
         """
         try:
             target_time = datetime.fromisoformat(access_time_str)
         except:
             return False
         
-        # 统计目标时间前后 threshold_seconds 秒内的文件数量
-        count_in_window = 0
+        # 按目录分组统计
+        dir_files = defaultdict(list)
         for f in all_files:
             try:
                 file_time = datetime.fromisoformat(f['last_access_time'])
                 diff = abs((file_time - target_time).total_seconds())
                 if diff <= threshold_seconds:
-                    count_in_window += 1
+                    file_dir = str(Path(f['path']).parent)
+                    dir_files[file_dir].append(f)
             except:
                 continue
         
-        # 如果 1 分钟内有超过 5 个文件被访问，认为是系统扫描
-        return count_in_window > 5
+        # 检查是否有任何目录在短时间内有大量文件被访问
+        for dir_path, files in dir_files.items():
+            if len(files) > 5:
+                return True
+        
+        return False
     
     def calculate_today_read(self, all_files: list[dict]) -> list[dict]:
         """
