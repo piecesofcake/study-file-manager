@@ -58,8 +58,11 @@ class StudyFileManagerApp:
     def _create_widgets(self):
         """创建界面组件"""
         # 创建 Canvas 和滚动条
-        self.main_canvas = tk.Canvas(self.root, width=500, height=750)
-        scrollbar = ttk.Scrollbar(self.root, orient="vertical", command=self.main_canvas.yview)
+        container = ttk.Frame(self.root)
+        container.pack(fill=tk.BOTH, expand=True)
+        
+        self.main_canvas = tk.Canvas(container, width=500, height=750)
+        scrollbar = ttk.Scrollbar(container, orient="vertical", command=self.main_canvas.yview)
         
         # 可滚动的主框架
         main_frame = ttk.Frame(self.main_canvas, padding="20")
@@ -69,8 +72,11 @@ class StudyFileManagerApp:
             lambda e: self.main_canvas.configure(scrollregion=self.main_canvas.bbox("all"))
         )
         
-        self.main_canvas.create_window((0, 0), window=main_frame, anchor="nw")
+        self.canvas_window = self.main_canvas.create_window((0, 0), window=main_frame, anchor="nw")
         self.main_canvas.configure(yscrollcommand=scrollbar.set)
+        
+        # 绑定 Canvas 大小变化
+        self.main_canvas.bind("<Configure>", self._on_canvas_configure)
         
         self.main_canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
@@ -412,6 +418,10 @@ class StudyFileManagerApp:
     def _on_mousewheel(self, event):
         """处理鼠标滚轮事件"""
         self.main_canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+    
+    def _on_canvas_configure(self, event):
+        """当 Canvas 大小变化时，调整内部框架宽度"""
+        self.main_canvas.itemconfig(self.canvas_window, width=event.width)
 
 
 def main():
