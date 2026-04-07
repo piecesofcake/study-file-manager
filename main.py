@@ -34,7 +34,7 @@ class StudyFileManagerApp:
     def __init__(self, root):
         self.root = root
         self.root.title("📚 学习文件管理器")
-        self.root.geometry("500x450")
+        self.root.geometry("500x680")
         self.root.resizable(False, False)
         
         # 获取应用所在目录（exe 或脚本所在目录）
@@ -123,7 +123,7 @@ class StudyFileManagerApp:
         # 使用 Text 组件显示最近文件列表
         self.recent_text = tk.Text(
             recent_frame, 
-            height=8, 
+            height=6, 
             wrap=tk.WORD,
             font=("Microsoft YaHei UI", 9)
         )
