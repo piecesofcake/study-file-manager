@@ -1,22 +1,17 @@
 """
 阅读追踪模块 - 追踪每日阅读进度和目标
-使用快照对比方式，避免浏览文件夹导致的访问时间更新
+通过时间聚集性判断：系统扫描会在短时间内更新大量文件，人工打开时间较分散
 """
 import json
 from pathlib import Path
 from datetime import datetime, timedelta
+from collections import defaultdict
 
 
 class ReadingTracker:
-    """每日阅读追踪器（快照对比模式）"""
+    """每日阅读追踪器（时间聚集性分析模式）"""
     
     def __init__(self, data_dir: str = None):
-        """
-        初始化阅读追踪器
-        
-        Args:
-            data_dir: 数据存储目录，默认为脚本所在目录的 data 文件夹
-        """
         if data_dir is None:
             script_dir = Path(__file__).parent
             self.data_dir = script_dir / 'data'
@@ -24,11 +19,7 @@ class ReadingTracker:
             self.data_dir = Path(data_dir)
         
         self.tracker_file = self.data_dir / 'reading_tracker.json'
-        
-        # 确保数据目录存在
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        
-        # 加载或初始化数据
         self.data = self._load_data()
     
     def _load_data(self) -> dict:
@@ -37,17 +28,16 @@ class ReadingTracker:
             with open(self.tracker_file, 'r', encoding='utf-8') as f:
                 return json.load(f)
         
-        # 默认数据结构
         return {
-            'dailyGoal': None,  # 每日目标数量
+            'dailyGoal': None,
             'state': {
                 'date': datetime.now().strftime('%Y-%m-%d'),
-                'completedGoals': 0,  # 完成目标的天数
-                'totalDays': 0,  # 总追踪天数
-                'todayReadFiles': [],  # 今日已读文件路径列表
-                'fileSnapshot': {}  # 文件访问时间快照 {path: last_access_time}
+                'completedGoals': 0,
+                'totalDays': 0,
+                'todayReadFiles': [],
+                'fileSnapshot': {}
             },
-            'history': []  # 历史记录
+            'history': []
         }
     
     def _save_data(self) -> None:
@@ -56,11 +46,10 @@ class ReadingTracker:
             json.dump(self.data, f, ensure_ascii=False, indent=2)
     
     def _check_new_day(self) -> None:
-        """检查是否是新的一天，如果是则处理结转"""
+        """检查是否是新的一天"""
         today = datetime.now().strftime('%Y-%m-%d')
         
         if self.data['state']['date'] != today:
-            # 记录前一天的历史
             read_count = len(self.data['state'].get('todayReadFiles', []))
             yesterday_state = {
                 'date': self.data['state']['date'],
@@ -69,16 +58,13 @@ class ReadingTracker:
             }
             self.data['history'].append(yesterday_state)
             
-            # 保持历史记录在最近 30 天
             if len(self.data['history']) > 30:
                 self.data['history'] = self.data['history'][-30:]
             
-            # 检查昨天是否完成目标
             goal = self.data['dailyGoal']
             if goal is not None and read_count >= goal:
                 self.data['state']['completedGoals'] += 1
             
-            # 重置今日状态，保留快照
             old_snapshot = self.data['state'].get('fileSnapshot', {})
             self.data['state'] = {
                 'date': today,
@@ -87,14 +73,12 @@ class ReadingTracker:
                 'todayReadFiles': [],
                 'fileSnapshot': old_snapshot
             }
-            
             self._save_data()
     
     def set_daily_goal(self, goal: int) -> bool:
         """设置每日阅读目标"""
         if goal <= 0:
             return False
-        
         self.data['dailyGoal'] = goal
         self._save_data()
         return True
@@ -104,18 +88,38 @@ class ReadingTracker:
         self._check_new_day()
         return self.data['dailyGoal']
     
+    def _is_system_scan(self, access_time_str: str, all_files: list[dict], threshold_seconds: int = 60) -> bool:
+        """
+        判断某个访问时间是否是系统扫描导致的
+        
+        原理：如果在短时间内（如 1 分钟）有大量文件被访问，认为是系统扫描
+        """
+        try:
+            target_time = datetime.fromisoformat(access_time_str)
+        except:
+            return False
+        
+        # 统计目标时间前后 threshold_seconds 秒内的文件数量
+        count_in_window = 0
+        for f in all_files:
+            try:
+                file_time = datetime.fromisoformat(f['last_access_time'])
+                diff = abs((file_time - target_time).total_seconds())
+                if diff <= threshold_seconds:
+                    count_in_window += 1
+            except:
+                continue
+        
+        # 如果 1 分钟内有超过 5 个文件被访问，认为是系统扫描
+        return count_in_window > 5
+    
     def calculate_today_read(self, all_files: list[dict]) -> list[dict]:
         """
-        计算今日已读文件（对比上次快照，只统计访问时间更新的文件）
-        
-        Args:
-            all_files: 所有文件信息列表（包含 last_access_time）
-            
-        Returns:
-            今日新访问的文件列表
+        计算今日已读文件（排除系统扫描导致的批量访问）
         """
         self._check_new_day()
         
+        today = datetime.now().strftime('%Y-%m-%d')
         snapshot = self.data['state'].get('fileSnapshot', {})
         today_files = []
         new_snapshot = {}
@@ -125,19 +129,18 @@ class ReadingTracker:
             current_access = file_info.get('last_access_time', '')
             previous_access = snapshot.get(file_path, '')
             
-            # 如果访问时间比上次记录更新，说明是今天新打开的
+            # 只统计访问时间更新的文件
             if current_access > previous_access:
-                today_files.append(file_info)
+                # 判断是否是系统扫描导致的
+                if not self._is_system_scan(current_access, all_files):
+                    today_files.append(file_info)
             
-            # 更新快照
             new_snapshot[file_path] = current_access
         
         # 按访问时间排序
         today_files.sort(key=lambda f: f['last_access_time'], reverse=True)
         
-        # 保存今日已读文件路径
         self.data['state']['todayReadFiles'] = [f['path'] for f in today_files]
-        # 更新快照
         self.data['state']['fileSnapshot'] = new_snapshot
         self._save_data()
         
@@ -152,16 +155,12 @@ class ReadingTracker:
         read_count = len(today_files)
         
         if goal is None:
-            return {
-                'has_goal': False,
-                'message': '未设置每日目标'
-            }
+            return {'has_goal': False, 'message': '未设置每日目标'}
         
         progress_percent = (read_count / goal * 100) if goal > 0 else 0
         remaining = max(0, goal - read_count)
         completed_today = read_count >= goal
         
-        # 如果今天完成了目标且还未记录，更新完成计数
         if completed_today:
             already_recorded = any(h.get('date') == today for h in self.data['history'])
             if not already_recorded:
@@ -185,7 +184,7 @@ class ReadingTracker:
         return today_files
     
     def reset_today(self) -> None:
-        """重置今日数据（清空所有追踪记录）"""
+        """重置今日数据"""
         self.data['state'] = {
             'date': datetime.now().strftime('%Y-%m-%d'),
             'completedGoals': 0,
