@@ -69,7 +69,7 @@ class ReadingTracker:
             self.data['state'] = {
                 'date': today,
                 'completedGoals': self.data['state']['completedGoals'],
-                'totalDays': self.data['state']['totalDays'] + 1,
+                'totalDays': len(self.data['history']),  # 追踪天数 = 历史记录天数
                 'todayReadFiles': [],
                 'fileSnapshot': old_snapshot
             }
@@ -212,15 +212,19 @@ class ReadingTracker:
         self._check_new_day()
         
         goal = self.data['dailyGoal']
-        total_days = self.data['state']['totalDays']
-        completed = self.data['state']['completedGoals']
-        
         history = self.data['history']
+        
+        # 追踪天数 = 历史记录中的天数
+        total_days = len(history)
+        
+        # 完成天数 = 历史记录中达到目标的天数
         if history and goal:
+            completed = sum(1 for h in history if h.get('readCount', 0) >= goal)
             total_read = sum(h.get('readCount', 0) for h in history)
-            avg_per_day = total_read / len(history) if history else 0
-            completion_rate = sum(1 for h in history if h.get('readCount', 0) >= goal) / len(history) * 100 if history else 0
+            avg_per_day = total_read / total_days if total_days > 0 else 0
+            completion_rate = (completed / total_days * 100) if total_days > 0 else 0
         else:
+            completed = self.data['state']['completedGoals']
             avg_per_day = 0
             completion_rate = 0
         
