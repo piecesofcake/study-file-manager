@@ -199,6 +199,13 @@ class StudyFileManagerApp:
             command=self._update_tracker_display,
             width=12
         ).pack(side=tk.LEFT, padx=(5, 0))
+        
+        ttk.Button(
+            button_frame,
+            text=" 重置记录",
+            command=self._reset_tracker,
+            width=12
+        ).pack(side=tk.LEFT, padx=(5, 0))
     
     def _scan_and_update(self):
         """扫描目录并更新索引"""
@@ -212,11 +219,14 @@ class StudyFileManagerApp:
             # 保存索引
             self.index_manager.save_index(self.files, str(self.app_dir))
             
+            # 计算今日新访问的文件（对比上次扫描）
+            self.today_files = self.tracker.calculate_today_read(self.files)
+            
             # 更新界面
             self._update_status()
             self._update_recent_files()
             
-            # 更新阅读追踪显示（自动计算今日已读）
+            # 更新阅读追踪显示（使用计算出的今日已读文件）
             self._update_tracker_display()
             
         except Exception as e:
@@ -253,9 +263,11 @@ class StudyFileManagerApp:
     
     def _update_tracker_display(self):
         """更新阅读追踪显示"""
-        progress = self.tracker.get_progress(self.files)
+        # 使用已计算的今日已读文件列表
+        today_files = getattr(self, 'today_files', [])
+        
+        progress = self.tracker.get_progress(today_files)
         goal = self.tracker.get_daily_goal()
-        today_files = self.tracker.get_read_files(self.files)
         
         if not progress.get('has_goal'):
             self.tracker_progress_label.config(text="未设置目标", foreground="gray")
@@ -295,7 +307,7 @@ class StudyFileManagerApp:
             else:
                 self.today_read_label.config(text=f"今日已读：{', '.join(file_names)}")
         else:
-            self.today_read_label.config(text="今日已读文件：-")
+            self.today_read_label.config(text="今日已读文件：-（打开文件后自动记录）")
     
     def _set_goal(self):
         """设置每日阅读目标"""
@@ -330,6 +342,14 @@ class StudyFileManagerApp:
 完成率：{stats['completion_rate']}%
 """
         messagebox.showinfo("📊 阅读统计", stat_text)
+    
+    def _reset_tracker(self):
+        """重置追踪记录"""
+        if messagebox.askyesno("确认", "确定要清空所有阅读记录吗？\n\n这将重置今日已读文件列表和历史记录。"):
+            self.tracker.clear_known_files()
+            self.today_files = []
+            self._update_tracker_display()
+            messagebox.showinfo("已重置", "阅读记录已清空，重新开始统计。")
     
     def _open_last_file_folder(self):
         """打开最后访问文件所在的文件夹"""
