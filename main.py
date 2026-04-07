@@ -211,17 +211,10 @@ class StudyFileManagerApp:
         
         ttk.Button(
             button_frame,
-            text="📊 查看统计",
-            command=self._show_statistics,
-            width=12
-        ).pack(side=tk.LEFT)
-        
-        ttk.Button(
-            button_frame,
-            text="🔄 刷新进度",
+            text="🔄 刷新",
             command=self._refresh_reading_progress,
             width=12
-        ).pack(side=tk.LEFT, padx=(5, 0))
+        ).pack(side=tk.LEFT)
         
         ttk.Button(
             button_frame,
@@ -292,7 +285,6 @@ class StudyFileManagerApp:
     
     def _update_tracker_display(self):
         """更新阅读追踪显示"""
-        # 使用已计算的今日已读文件列表
         today_files = getattr(self, 'today_files', [])
         
         progress = self.tracker.get_progress(today_files)
@@ -305,8 +297,10 @@ class StudyFileManagerApp:
             self.today_read_label.config(text="今日已读文件：-")
             return
         
-        # 更新 spinbox 显示当前目标
-        self.goal_var.set(str(goal))
+        # 更新 spinbox 显示当前目标（基础目标，不含结转）
+        base_goal = progress.get('base_goal', 0)
+        pending = progress.get('pending', 0)
+        self.goal_var.set(str(base_goal))
         
         # 进度显示
         read_count = progress['read_today']
@@ -324,8 +318,11 @@ class StudyFileManagerApp:
         
         self.tracker_progress_label.config(text=status_text, foreground=color)
         
-        # 详细信息
-        detail_text = f"⏳ 还需阅读：{remaining} 个"
+        # 详细信息（显示结转）
+        if pending > 0:
+            detail_text = f"⏳ 还需阅读：{remaining} 个（含昨日结转 {pending} 个）"
+        else:
+            detail_text = f"⏳ 还需阅读：{remaining} 个"
         self.tracker_detail_label.config(text=detail_text)
         
         # 显示今日已读文件列表（最多显示 5 个）
@@ -336,7 +333,7 @@ class StudyFileManagerApp:
             else:
                 self.today_read_label.config(text=f"今日已读：{', '.join(file_names)}")
         else:
-            self.today_read_label.config(text="今日已读文件：-（打开文件后自动记录）")
+            self.today_read_label.config(text="今日已读文件：-（打开文件后刷新）")
     
     def _set_goal(self):
         """设置每日阅读目标"""
@@ -354,35 +351,17 @@ class StudyFileManagerApp:
         except ValueError:
             messagebox.showwarning("警告", "请输入有效的数字")
     
-    def _show_statistics(self):
-        """显示统计信息"""
-        stats = self.tracker.get_statistics()
-        
-        if not stats.get('daily_goal'):
-            messagebox.showinfo("统计", "尚未设置每日目标")
-            return
-        
-        stat_text = f"""📊 阅读统计
-
-每日目标：{stats['daily_goal']} 个文件
-追踪天数：{stats['total_days_tracked']} 天
-完成天数：{stats['goals_completed']} 天
-平均每天：{stats['average_files_per_day']} 个文件
-完成率：{stats['completion_rate']}%
-"""
-        messagebox.showinfo("📊 阅读统计", stat_text)
-    
     def _refresh_reading_progress(self):
         """刷新阅读进度（重新扫描并计算今日已读）"""
         self._scan_and_update(refresh_only=False)
     
     def _reset_tracker(self):
         """重置追踪记录"""
-        if messagebox.askyesno("确认", "确定要清空所有阅读记录吗？\n\n点击【是】将清空今日已读数据，从下次打开文件开始重新统计。"):
+        if messagebox.askyesno("确认", "确定要清空今日阅读记录吗？\n\n点击【是】将清空已读文件记录，下次打开文件时会重新统计。"):
             self.tracker.reset_today()
             self.today_files = []
             self._update_tracker_display()
-            messagebox.showinfo("已重置", "记录已清空，从现在开始重新统计。")
+            messagebox.showinfo("已重置", "记录已清空，打开文件后会重新统计。")
     
     def _open_last_file_folder(self):
         """打开最后访问文件所在的文件夹"""
