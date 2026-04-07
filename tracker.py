@@ -191,9 +191,16 @@ class ReadingTracker:
         return today_files
     
     def reset_today(self) -> None:
-        """重置今日数据（清空上次检查时间和今日已读文件）"""
-        self.data['state']['lastCheckTime'] = None
-        self.data['state']['todayReadFiles'] = []
+        """重置今日数据（清空所有追踪记录）"""
+        # 清空历史和数据，完全重新开始
+        self.data['state'] = {
+            'date': datetime.now().strftime('%Y-%m-%d'),
+            'lastCheckTime': None,
+            'completedGoals': 0,
+            'totalDays': 0,
+            'todayReadFiles': []
+        }
+        self.data['history'] = []
         self._save_data()
     
     def get_statistics(self) -> dict:

@@ -345,11 +345,11 @@ class StudyFileManagerApp:
     
     def _reset_tracker(self):
         """重置追踪记录"""
-        if messagebox.askyesno("确认", "确定要清空今日阅读记录吗？"):
+        if messagebox.askyesno("确认", "确定要清空所有阅读记录吗？\n\n点击【是】将清空今日已读数据，从下次打开文件开始重新统计。"):
             self.tracker.reset_today()
             self.today_files = []
             self._update_tracker_display()
-            messagebox.showinfo("已重置", "今日记录已清空。")
+            messagebox.showinfo("已重置", "记录已清空，从现在开始重新统计。")
     
     def _open_last_file_folder(self):
         """打开最后访问文件所在的文件夹"""
