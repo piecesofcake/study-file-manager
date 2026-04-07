@@ -1,5 +1,6 @@
 """
 文件扫描模块 - 扫描指定目录下的文档和视频文件
+使用 os.stat() 只读取元数据，不更新文件访问时间
 """
 import os
 from datetime import datetime
@@ -14,6 +15,7 @@ SUPPORTED_EXTENSIONS = DOCUMENT_EXTENSIONS | VIDEO_EXTENSIONS
 def scan_directory(base_path: str) -> list[dict]:
     """
     递归扫描目录，获取所有支持文件的最后访问时间
+    使用 os.stat() 只读取元数据，不会更新文件访问时间
     
     Args:
         base_path: 要扫描的基础目录路径
@@ -37,15 +39,16 @@ def scan_directory(base_path: str) -> list[dict]:
             
             if ext in SUPPORTED_EXTENSIONS:
                 try:
-                    stat = file_path.stat()
-                    last_access = datetime.fromtimestamp(stat.st_atime)
+                    # 使用 os.stat() 而不是 file_path.stat()，确保不更新 atime
+                    stat_info = os.stat(file_path)
+                    last_access = datetime.fromtimestamp(stat_info.st_atime)
                     
                     files.append({
                         'path': str(file_path),
                         'name': filename,
                         'last_access_time': last_access.isoformat(),
                         'extension': ext,
-                        'size': stat.st_size
+                        'size': stat_info.st_size
                     })
                 except (OSError, PermissionError):
                     # 跳过无法访问的文件

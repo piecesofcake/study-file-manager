@@ -42,10 +42,10 @@ class ReadingTracker:
             'dailyGoal': None,  # 每日目标数量
             'state': {
                 'date': datetime.now().strftime('%Y-%m-%d'),
-                'lastCheckTime': None,  # 上次检查时间
+                'lastCheckTime': None,  # 上次检查时间（ISO 格式）
                 'completedGoals': 0,  # 完成目标的天数
                 'totalDays': 0,  # 总追踪天数
-                'knownFiles': {}  # 已知的文件访问时间记录 {path: last_access_time}
+                'todayReadFiles': []  # 今日已读文件列表（路径）
             },
             'history': []  # 历史记录
         }
@@ -108,41 +108,37 @@ class ReadingTracker:
     
     def calculate_today_read(self, all_files: list[dict]) -> list[dict]:
         """
-        自动计算今日已读文件（对比上次扫描，找出新访问的文件）
+        计算今日已读文件（基于上次检查时间之后的访问）
         
         Args:
             all_files: 所有文件信息列表（包含 last_access_time）
             
         Returns:
-            今日新访问的文件列表
+            今日已读文件列表
         """
         self._check_new_day()
         
-        today = datetime.now().strftime('%Y-%m-%d')
-        today_new_files = []
-        known_files = self.data['state'].get('knownFiles', {})
+        last_check_time = self.data['state'].get('lastCheckTime')
+        today_read = []
         
         for file_info in all_files:
-            file_path = file_info['path']
-            current_access = file_info.get('last_access_time', '')
-            previous_access = known_files.get(file_path, '')
+            access_time = file_info.get('last_access_time', '')
             
-            # 如果是今天新访问的（当前访问时间是今天，且比上次记录更新）
-            if current_access.startswith(today):
-                if current_access > previous_access:
-                    today_new_files.append(file_info)
+            # 如果是上次检查之后访问的
+            if last_check_time is None or access_time > last_check_time:
+                today_read.append(file_info)
         
         # 按访问时间排序
-        today_new_files.sort(key=lambda f: f['last_access_time'], reverse=True)
+        today_read.sort(key=lambda f: f['last_access_time'], reverse=True)
         
-        # 更新已知文件记录
-        for file_info in all_files:
-            known_files[file_info['path']] = file_info.get('last_access_time', '')
+        # 保存今日已读文件路径
+        self.data['state']['todayReadFiles'] = [f['path'] for f in today_read]
         
-        self.data['state']['knownFiles'] = known_files
+        # 更新上次检查时间为当前时间
+        self.data['state']['lastCheckTime'] = datetime.now().isoformat()
         self._save_data()
         
-        return today_new_files
+        return today_read
     
     def get_progress(self, today_files: list[dict]) -> dict:
         """
@@ -174,9 +170,8 @@ class ReadingTracker:
         if completed_today:
             # 检查是否已经记录过今天
             already_recorded = any(h.get('date') == today for h in self.data['history'])
-            if not already_recorded and self.data['state'].get('lastCheckTime') != today:
+            if not already_recorded and self.data['state'].get('lastCheckTime', '').startswith(today):
                 self.data['state']['completedGoals'] += 1
-                self.data['state']['lastCheckTime'] = today
                 self._save_data()
         
         return {
@@ -195,7 +190,7 @@ class ReadingTracker:
         获取今日已读文件列表
         
         Args:
-            today_files: 今日已读文件列表（由 calculate_today_read 返回）
+            today_files: 今日已读文件列表
             
         Returns:
             今日已读文件列表
@@ -203,9 +198,10 @@ class ReadingTracker:
         self._check_new_day()
         return today_files
     
-    def clear_known_files(self) -> None:
-        """清空已知文件记录（用于重置）"""
-        self.data['state']['knownFiles'] = {}
+    def reset_today(self) -> None:
+        """重置今日数据（清空上次检查时间和今日已读文件）"""
+        self.data['state']['lastCheckTime'] = None
+        self.data['state']['todayReadFiles'] = []
         self._save_data()
     
     def get_statistics(self) -> dict:
