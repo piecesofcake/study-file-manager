@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 from scanner import scan_directory, get_latest_file
 from index_manager import IndexManager
+from tracker import ReadingTracker
 
 
 
@@ -39,6 +40,7 @@ class StudyFileManagerApp:
         # 获取应用所在目录（exe 或脚本所在目录）
         self.app_dir = get_app_directory()
         self.index_manager = IndexManager(str(self.app_dir / 'data'))
+        self.tracker = ReadingTracker(str(self.app_dir / 'data'))
         
         # 当前索引的文件列表
         self.files = []
@@ -49,6 +51,9 @@ class StudyFileManagerApp:
         
         # 启动时自动扫描
         self._scan_and_update()
+        
+        # 更新阅读追踪显示
+        self._update_tracker_display()
     
     def _create_widgets(self):
         """创建界面组件"""
@@ -127,6 +132,73 @@ class StudyFileManagerApp:
         # 进度条（扫描时使用）
         self.progress = ttk.Progressbar(main_frame, mode='indeterminate')
         self.progress.pack(fill=tk.X, pady=5)
+        
+        # 阅读追踪框架
+        tracker_frame = ttk.LabelFrame(main_frame, text="📖 每日阅读追踪", padding="10")
+        tracker_frame.pack(fill=tk.X, pady=(10, 0))
+        
+        # 目标设置行
+        goal_set_frame = ttk.Frame(tracker_frame)
+        goal_set_frame.pack(fill=tk.X, pady=(0, 10))
+        
+        ttk.Label(goal_set_frame, text="每日目标:").pack(side=tk.LEFT)
+        
+        self.goal_var = tk.StringVar(value="")
+        self.goal_spinbox = ttk.Spinbox(
+            goal_set_frame,
+            from_=1,
+            to=100,
+            textvariable=self.goal_var,
+            width=5
+        )
+        self.goal_spinbox.pack(side=tk.LEFT, padx=5)
+        
+        ttk.Button(
+            goal_set_frame,
+            text="设置",
+            command=self._set_goal,
+            width=6
+        ).pack(side=tk.LEFT, padx=5)
+        
+        # 进度显示
+        self.tracker_progress_label = ttk.Label(
+            tracker_frame,
+            text="未设置目标",
+            font=("Microsoft YaHei UI", 10, "bold")
+        )
+        self.tracker_progress_label.pack(anchor=tk.W, pady=5)
+        
+        self.tracker_detail_label = ttk.Label(
+            tracker_frame,
+            text=""
+        )
+        self.tracker_detail_label.pack(anchor=tk.W, pady=2)
+        
+        # 今日已读文件列表
+        self.today_read_label = ttk.Label(
+            tracker_frame,
+            text="今日已读文件：-",
+            font=("Microsoft YaHei UI", 9)
+        )
+        self.today_read_label.pack(anchor=tk.W, pady=(5, 0))
+        
+        # 按钮行
+        button_frame = ttk.Frame(tracker_frame)
+        button_frame.pack(fill=tk.X, pady=(5, 0))
+        
+        ttk.Button(
+            button_frame,
+            text="📊 查看统计",
+            command=self._show_statistics,
+            width=12
+        ).pack(side=tk.LEFT)
+        
+        ttk.Button(
+            button_frame,
+            text="🔄 刷新进度",
+            command=self._update_tracker_display,
+            width=12
+        ).pack(side=tk.LEFT, padx=(5, 0))
     
     def _scan_and_update(self):
         """扫描目录并更新索引"""
@@ -143,6 +215,9 @@ class StudyFileManagerApp:
             # 更新界面
             self._update_status()
             self._update_recent_files()
+            
+            # 更新阅读追踪显示（自动计算今日已读）
+            self._update_tracker_display()
             
         except Exception as e:
             messagebox.showerror("扫描错误", f"扫描文件时发生错误：\n{str(e)}")
@@ -175,6 +250,86 @@ class StudyFileManagerApp:
             ext_type = "📄" if file_info['extension'] in {'.pdf', '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt', '.md', '.txt', '.epub', '.mobi'} else "🎬"
             line = f"{i}. {ext_type} {file_info['name']}\n   时间：{time_str}\n   路径：{file_info['path']}\n\n"
             self.recent_text.insert(tk.END, line)
+    
+    def _update_tracker_display(self):
+        """更新阅读追踪显示"""
+        progress = self.tracker.get_progress(self.files)
+        goal = self.tracker.get_daily_goal()
+        today_files = self.tracker.get_read_files(self.files)
+        
+        if not progress.get('has_goal'):
+            self.tracker_progress_label.config(text="未设置目标", foreground="gray")
+            self.tracker_detail_label.config(text="")
+            self.goal_var.set("")
+            self.today_read_label.config(text="今日已读文件：-")
+            return
+        
+        # 更新 spinbox 显示当前目标
+        self.goal_var.set(str(goal))
+        
+        # 进度显示
+        read_count = progress['read_today']
+        goal_count = progress['goal']
+        remaining = progress['remaining']
+        percent = progress['progress_percent']
+        completed = progress['completed_today']
+        
+        if completed:
+            status_text = f"✅ 今日已完成！({read_count}/{goal_count})"
+            color = "green"
+        else:
+            status_text = f"📚 今日进度：{read_count}/{goal_count} ({percent}%)"
+            color = "blue" if percent >= 50 else "orange"
+        
+        self.tracker_progress_label.config(text=status_text, foreground=color)
+        
+        # 详细信息
+        detail_text = f"⏳ 还需阅读：{remaining} 个"
+        self.tracker_detail_label.config(text=detail_text)
+        
+        # 显示今日已读文件列表（最多显示 5 个）
+        if today_files:
+            file_names = [f['name'] for f in today_files[:5]]
+            if len(today_files) > 5:
+                self.today_read_label.config(text=f"今日已读：{', '.join(file_names)}... 共{read_count}个")
+            else:
+                self.today_read_label.config(text=f"今日已读：{', '.join(file_names)}")
+        else:
+            self.today_read_label.config(text="今日已读文件：-")
+    
+    def _set_goal(self):
+        """设置每日阅读目标"""
+        try:
+            goal = int(self.goal_var.get())
+            if goal <= 0:
+                messagebox.showwarning("警告", "目标必须大于 0")
+                return
+            
+            if self.tracker.set_daily_goal(goal):
+                messagebox.showinfo("成功", f"✅ 每日目标已设置为 {goal} 个文件")
+                self._update_tracker_display()
+            else:
+                messagebox.showerror("错误", "设置失败")
+        except ValueError:
+            messagebox.showwarning("警告", "请输入有效的数字")
+    
+    def _show_statistics(self):
+        """显示统计信息"""
+        stats = self.tracker.get_statistics()
+        
+        if not stats.get('daily_goal'):
+            messagebox.showinfo("统计", "尚未设置每日目标")
+            return
+        
+        stat_text = f"""📊 阅读统计
+
+每日目标：{stats['daily_goal']} 个文件
+追踪天数：{stats['total_days_tracked']} 天
+完成天数：{stats['goals_completed']} 天
+平均每天：{stats['average_files_per_day']} 个文件
+完成率：{stats['completion_rate']}%
+"""
+        messagebox.showinfo("📊 阅读统计", stat_text)
     
     def _open_last_file_folder(self):
         """打开最后访问文件所在的文件夹"""
